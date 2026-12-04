@@ -1,8 +1,14 @@
-data/
-models/*.pt
-notebooks/
-docs/
-.git/
-**/__pycache__/
-**/.DS_Store
-app/frontend/node_modules/
+# Whitelist: only what the app needs goes into the build context.
+# Data, model weights, notebooks and docs stay out (models/ is mounted at run time).
+*
+!app/
+!src/
+!tests/
+!requirements-app.txt
+**/node_modules
+**/dist
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/*.pt
+**/*.ckpt

@@ -1,8 +1,15 @@
-# One service, port 8000, optional volume for model weights (filled in week 4).
+# docker compose up --build   →   http://localhost:8000
 services:
   app:
     build: .
+    image: chess-move-predictor
     ports:
       - "8000:8000"
     volumes:
-      - ./models:/app/models:ro
+      # Model weights stay out of the image. Writable so a fresh clone can download Maia-2 into
+      # models/maia2/ on its first start; drop your own checkpoints in models/ and restart.
+      - ./models:/app/models
+    environment:
+      DEFAULT_ELO: "1000"     # Elo given to Maia-2 (and Elo-conditioned models) for both players
+      TORCH_THREADS: "4"
+    restart: unless-stopped

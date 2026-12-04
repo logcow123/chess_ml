@@ -8,6 +8,7 @@ so train.py, evaluate.py and the app never care which architecture they are hold
     model = load_model("models/v1.pt")                       # a checkpoint saved by train.py
     predict(model, "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
     # -> a list like [('e5', 0.41), ('c5', 0.18), ('Nc6', 0.09)]
+    predict_all(model, fen)   # every legal move as (uci, SAN, prob): what the app's /api/predict uses
 """
 
 from __future__ import annotations
@@ -18,10 +19,10 @@ import chess
 import torch
 import torch.nn as nn
 
-from chesspred.encoding import board_to_tensor, index_to_move, legal_move_mask
+from chesspred.encoding import board_to_tensor, index_to_move, legal_move_indices, legal_move_mask
 from chesspred.models.resnet import ChessResNet, count_params
 
-__all__ = ["ChessResNet", "build_model", "count_params", "load_model", "predict"]
+__all__ = ["ChessResNet", "build_model", "count_params", "load_model", "predict", "predict_all"]
 
 
 def build_model(cfg: dict) -> nn.Module:
@@ -63,3 +64,28 @@ def predict(model: nn.Module, fen: str, k: int = 3, player_elo: int | None = Non
     top = probs.topk(min(k, int(mask.sum())))
     return [(board.san(index_to_move(i.item(), board)), round(p.item(), 3))
             for p, i in zip(top.values, top.indices)]
+
+
+@torch.no_grad()
+def predict_all(model: nn.Module, fen: str, player_elo: int | None = None,
+                opponent_elo: int | None = None) -> list[tuple[str, str, float]]:
+    """Every legal move as [(uci, SAN, probability), ...], most likely first.
+
+    Used by the app's /api/predict. Same masked softmax as predict(), but over all legal moves,
+    so the app can find the rank of any move you play. Underpromotions share the queen
+    promotion's index, so each promotion appears once, as a queen promotion.
+    """
+    model.eval()
+    device = next(model.parameters()).device
+    board = chess.Board(fen)
+    x = board_to_tensor(board).unsqueeze(0).to(device)
+    idx = legal_move_indices(board)
+    elo = torch.tensor([[player_elo if player_elo is not None else -1,
+                         opponent_elo if opponent_elo is not None else -1]], device=device)
+    probs = torch.softmax(model(x, elo).float()[0, idx], dim=0).tolist()
+    rows = []
+    for i, p in zip(idx, probs):
+        move = index_to_move(i, board)
+        rows.append((move.uci(), board.san(move), p))
+    rows.sort(key=lambda r: r[2], reverse=True)
+    return rows
